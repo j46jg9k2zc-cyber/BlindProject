@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>Test YouTube V0.1</title>
+<style>
+:root{--bg:#070a14;--panel:rgba(255,255,255,.05);--line:rgba(255,255,255,.16);--text:#f4f6fc;--muted:#a3adc6;--grad:linear-gradient(120deg,#8b5cf6,#ec4899)}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:16px/1.45 Inter,system-ui,-apple-system,sans-serif;padding:calc(env(safe-area-inset-top,0px) + 18px) 16px calc(env(safe-area-inset-bottom,0px) + 24px)}
+main{max-width:560px;margin:auto}h1{font-size:1.3rem;margin:0 0 6px}p{color:var(--muted);margin:0 0 14px}
+#box{position:relative;aspect-ratio:16/9;border:1px solid var(--line);border-radius:16px;overflow:hidden;background:#000}
+#box iframe,#p{position:absolute;inset:0;width:100%;height:100%}
+#mask{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:12px;background:#0d1222;font-weight:700}
+#mask[hidden]{display:none}
+button{width:100%;min-height:50px;margin-top:14px;border:0;border-radius:14px;color:#fff;background:var(--grad);font:700 1rem inherit;font-family:inherit}
+button:disabled{opacity:.5}
+ul{list-style:none;padding:0;margin:16px 0 0}li{display:flex;justify-content:space-between;gap:12px;padding:12px 14px;margin-top:8px;background:var(--panel);border:1px solid var(--line);border-radius:12px}li span:first-child{min-width:0}li b{flex:none}
+.ok{color:#34d399}.ko{color:#f87171}
+</style></head><body><main>
+<h1>Test YouTube V0.1</h1>
+<p>Touchez une seule fois « Lancer ». Quatre musiques s'enchaînent seules : 10 s cachées, puis 6 s avec la vidéo. Montez le son et ne touchez plus l'écran.</p>
+<div id="box"><div id="p"></div><div id="mask">Prêt</div></div>
+<button id="go" disabled>Chargement…</button><ul id="log"></ul>
+</main><script>
+const L=[["dDg2Hzeyyvg","La Belle et la Bête : C'est la fête"],["O0StKlRHVeE","Itaewon Class : Start"],["h74mTuZvRxc","Encanto : Ne parlons pas de Bruno"],["WAoXXfvcFuQ","Perfect Crown : Everglow"]];
+const $=id=>document.getElementById(id);let pl,i=-1,played=false,err=0,timers=[];
+function later(f,ms){timers.push(setTimeout(f,ms))}function clear(){timers.forEach(clearTimeout);timers=[]}
+function line(t,ok,msg){const li=document.createElement("li"),a=document.createElement("span"),b=document.createElement("b");a.textContent=t;b.textContent=msg;b.className=ok?"ok":"ko";li.append(a,b);$("log").append(li)}
+function mask(t){$("mask").textContent=t;$("mask").hidden=false}
+function next(){clear();i++;if(i>=L.length){mask("Terminé");try{pl.stopVideo()}catch(e){}$("go").disabled=false;$("go").textContent="Recommencer";return}
+ played=false;err=0;mask("♪ Musique "+(i+1)+" / "+L.length);pl.loadVideoById({videoId:L[i][0],startSeconds:20});
+ later(()=>{if(!played){line(L[i][1],false,err?"Erreur "+err:"Pas de lecture");next()}else{const s=pl.isMuted()?"Muet":"Lecture OK";line(L[i][1],s!=="Muet",s);$("mask").hidden=true;later(next,6000)}},10000)}
+function onYouTubeIframeAPIReady(){pl=new YT.Player("p",{width:"100%",height:"100%",playerVars:{playsinline:1,controls:0,rel:0,disablekb:1},events:{
+ onReady(){$("go").disabled=false;$("go").textContent="Lancer"},onStateChange(e){if(e.data===1)played=true},onError(e){err=e.data}}})}
+$("go").onclick=()=>{$("log").replaceChildren();$("go").disabled=true;$("go").textContent="Test en cours…";i=-1;pl.unMute();pl.setVolume(100);next()};
+if(!/^https?:$/.test(location.protocol)){mask("Ouvrez cette page depuis votre site GitHub Pages : YouTube refuse un fichier ouvert par double-clic.");$("go").textContent="Indisponible ici"}
+else{const s=document.createElement("script");s.src="https://www.youtube.com/iframe_api";s.onerror=()=>mask("YouTube est injoignable");document.head.append(s)}
+</script></body></html>
