@@ -2,7 +2,7 @@
 // Aucune clé, aucune donnée de l'appli : seulement des classements publics, et l'extrait et la pochette de chaque chanson (recherche iTunes, puis Deezer).
 import { readFileSync, writeFileSync } from "node:fs";
 
-const SORTIE = process.argv[2] || "tops.json", MAX = +process.env.MAX || 150, UA = { "User-Agent": "BlindTops/1.0" };
+const SORTIE = process.argv[2] || "tops.json", TOP = 100, UA = { "User-Agent": "BlindTops/1.0" };
 const pause = ms => new Promise(r => setTimeout(r, ms));
 const DEBUT = Date.now(), LIMITE = 20 * 60000; // au-delà, on publie ce qui est prêt
 const lire = async (url, type = "json", essais = 3) => {
@@ -17,6 +17,9 @@ const lire = async (url, type = "json", essais = 3) => {
   return null;
 };
 const texte = s => s.replace(/<[^>]+>/g, "").replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(+n)).replace(/&quot;/g, '"').replace(/&#x27;|&apos;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").trim();
+
+/* chansons de Noël : par le titre, l'album ou le genre */
+const NOEL = /christmas|x-?mas|\bno[eë]ls?\b|santa claus|santa baby|santa tell|\bsanta's\b|\bsanta\b|navidad|\bnatal\b|weihnacht|jingle|sleigh|mistletoe|rudolph|reindeer|snowman|let it snow|winter wonderland|wonderful time of the year|holly jolly|frosty|drummer boy|silent night|holy night|douce nuit|minuit chr|vive le vent|mon beau sapin|petit renne|underneath the tree|cold outside|deck the hall|auld lang|carol of the bells|fairytale of new york|stop the cavalry|boy child|mele kalikimaka|up on the house ?top|do you hear what i hear|saint nick|for the holidays|happy holiday|did you know$|wonderful dream|make gravy|クリスマス|メリクリ/i;
 
 /* comparaison de titres et d'artistes : sans accents, sans « feat. », sans « - Remastered », sans ponctuation */
 const plat = s => String(s).normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
@@ -41,7 +44,7 @@ async function kworb(page) {
 
 /* une chanson iTunes ou Deezer retenue seulement si le titre et l'artiste correspondent */
 const bonne = (x, t, a) => titreNu(t) === titreNu(x.t) && memeArtiste(a, x.a) && (FAUX.test(x.t + x.a) || !FAUX.test(t + a));
-const deITunes = r => ({ t: r.trackName, a: r.artistName, id: r.trackId, ex: r.previewUrl || "", im: (r.artworkUrl100 || "").replace(/\/\d+x\d+bb\.\w+$/, "/300x300bb.jpg"), d: Math.round((r.trackTimeMillis || 0) / 1000), an: +String(r.releaseDate || "").slice(0, 4) || 0 });
+const deITunes = r => ({ t: r.trackName, a: r.artistName, id: r.trackId, ex: r.previewUrl || "", im: (r.artworkUrl100 || "").replace(/\/\d+x\d+bb\.\w+$/, "/300x300bb.jpg"), d: Math.round((r.trackTimeMillis || 0) / 1000), no: /^(no[eë]l|f[eê]tes|christmas|holiday)/i.test(r.primaryGenreName || "") || NOEL.test(`${r.trackName} | ${r.collectionName || ""}`), an: +String(r.releaseDate || "").slice(0, 4) || 0 });
 /* iTunes limite les recherches : après 4 refus de suite, on s'en passe et Deezer suffit */
 let dernier = 0, refus = 0;
 async function itunes(url) { if (refus >= 4) return []; const d = dernier + 3200 - Date.now(); if (d > 0) await pause(d); dernier = Date.now(); const r = await lire(url, "json", 1); refus = r ? 0 : refus + 1; if (refus === 4) console.log("iTunes refuse les recherches : Deezer seul"); return ((r && r.results) || []).filter(x => x.kind === "song" && x.previewUrl).map(deITunes); }
@@ -57,40 +60,46 @@ async function deezer(x) {
   const r = await lire(`https://api.deezer.com/search?q=${encodeURIComponent(`${x.a.split(/\s*[,&]\s*/)[0]} ${x.t.replace(/[(\[][^)\]]*[)\]]/g, " ").trim()}`)}&limit=15`);
   await pause(150);
   const y = ((r && r.data) || []).filter(z => z.preview && z.artist).find(z => bonne(x, z.title, z.artist.name));
-  return y ? { dz: y.id, d: y.duration || 0, im: (y.album && y.album.cover_medium) || "" } : null;
+  return y ? { dz: y.id, d: y.duration || 0, im: (y.album && y.album.cover_medium) || "", no: NOEL.test(`${y.title} | ${(y.album && y.album.title) || ""}`) } : null;
 }
 
 const ouvrir = f => { try { return JSON.parse(readFileSync(f, "utf8")); } catch (e) { return {}; } };
 /* chansons déjà trouvées : copie de départ du dépôt, puis relevé précédent */
 const avant = ouvrir(SORTIE), connu = new Map();
-for (const j of [ouvrir(new URL("../tops.json", import.meta.url)), avant]) for (const k of ["fr", "int"]) for (const x of (j[k] && j[k].l) || []) connu.set(nu(x[2]) + "|" + nu(x[0]), x);
+for (const j of [ouvrir(new URL("../tops.json", import.meta.url)), avant]) for (const k of ["fr", "int"]) for (const x of [...((j[k] && j[k].l) || []), ...((j[k] && j[k].noel) || [])]) connu.set(nu(x[2]) + "|" + nu(x[0]), x);
 
-/* rend des lignes au format de l'appli : titre, artistes affichés, artiste, autres, année, id Deezer, id iTunes, extrait, pochette, durée, puis (vide ×3), rang, 1 si chanson de Noël */
-const NOEL = /christmas|x-?mas|\bno[eë]ls?\b|santa\b|navidad|\bnatal\b|weihnacht|jingle|sleigh|mistletoe|rudolph|reindeer|snowman|let it snow|winter wonderland|wonderful time of the year|holly jolly|frosty|drummer boy|silent night|douce nuit|minuit chr|papa no|vive le vent|mon beau sapin|petit renne|underneath the tree|cold outside|holiday road|white winter|santa claus|deck the hall|auld lang/i;
-const finir = (l, rang) => { const x = l.slice(0, 10); x.push([], [], 0, rang, NOEL.test(l[0]) ? 1 : 0); return x; };
+/* les 100 premières chansons hors Noël, au format de l'appli : titre, artistes affichés, artiste, autres, année, id Deezer, id iTunes, extrait, pochette, durée, puis (vide ×3), place, 0.
+   Les chansons de Noël sont gardées à part (« noel »), pour ne pas les rechercher chaque jour. */
+const ligne = (l, place, no) => [...l.slice(0, 10), [], [], 0, place, no ? 1 : 0];
 async function completer(liste) {
-  const ids = liste.filter(x => x.id).map(x => x.id), parId = new Map(), out = [];
+  const cle = x => nu(x.a) + "|" + nu(x.t), ids = liste.filter(x => x.id && !connu.has(cle(x))).map(x => x.id), parId = new Map(), out = [], noel = [], vus = new Set();
   for (let i = 0; i < ids.length; i += 50) for (const y of await itunes(`https://itunes.apple.com/lookup?id=${ids.slice(i, i + 50).join(",")}&entity=song&country=fr`)) parId.set(y.id, y);
-  for (const [n, x] of liste.slice(0, MAX).entries()) {
-    const deja = connu.get(nu(x.a) + "|" + nu(x.t));
-    if (deja) { out.push(finir(deja, n + 1)); continue; }
-    if (Date.now() - DEBUT > LIMITE) continue;
-    const z = await deezer(x), i = parId.get(x.id) || await chercher(x);
-    if (!i && !z) { console.log("introuvable :", x.a, "-", x.t); continue; }
-    const ligne = [x.t, x.a, x.a, [], (i && i.an) || 0, (z && z.dz) || 0, (i && i.id) || 0, (i && i.ex) || "", (i && i.im) || (z && z.im) || "", (i && i.d) || (z && z.d) || 0];
-    connu.set(nu(x.a) + "|" + nu(x.t), ligne); out.push(finir(ligne, n + 1));
+  for (const x of liste) {
+    if (out.length >= TOP) break;
+    const k = nu(x.a) + "|" + titreNu(x.t); if (vus.has(k)) continue; vus.add(k);
+    let l = connu.get(cle(x));
+    if (!l) {
+      if (NOEL.test(x.t)) { noel.push(ligne([x.t, x.a, x.a, [], 0, 0, 0, "", "", 0], 0, 1)); continue; }
+      if (Date.now() - DEBUT > LIMITE) continue;
+      const z = await deezer(x), i = parId.get(x.id) || await chercher(x);
+      if (!i && !z) { console.log("introuvable :", x.a, "-", x.t); continue; }
+      l = ligne([x.t, x.a, x.a, [], (i && i.an) || 0, (z && z.dz) || 0, (i && i.id) || 0, (i && i.ex) || "", (i && i.im) || (z && z.im) || "", (i && i.d) || (z && z.d) || 0], 0, (i && i.no) || (z && z.no));
+      connu.set(cle(x), l);
+    }
+    if (l[14] || NOEL.test(l[0])) noel.push(ligne(l, 0, 1)); else out.push(ligne(l, out.length + 1, 0));
   }
-  return out;
+  return { l: out, noel };
 }
 
 const neuf = { v: 1 };
 for (const [k, page, pays] of [["fr", "charts/apple_s/fr.html", "fr"], ["int", "apple_songs/", ""]]) {
-  let s = "Apple Music", l = pays && await apple(pays), via = "apple";
-  if (!l) { l = await kworb(page); via = "kworb"; }
-  const c = l ? await completer(l) : [];
-  if (c.length >= 40) neuf[k] = { at: Date.now(), s: s + (k === "fr" ? " France" : ", monde"), via, l: c };
+  let l = pays && await apple(pays), via = "apple";
+  const suite = await kworb(page); /* le flux d'Apple s'arrête à 100 : Kworb donne la suite, pour remplacer les chansons de Noël */
+  if (!l) { l = suite; via = "kworb"; } else if (suite) l = [...l, ...suite];
+  const c = l ? await completer(l) : { l: [], noel: [] };
+  if (c.l.length >= 40) neuf[k] = { at: Date.now(), s: `Apple Music${k === "fr" ? " France" : ", monde"}${c.noel.length ? ", sans Noël" : ""}`, via, ...c };
   else if (avant[k]) neuf[k] = avant[k]; /* source en panne : on garde le relevé précédent, avec sa date */
-  console.log(k, via, c.length, "chansons");
+  console.log(k, via, c.l.length, "chansons,", c.noel.length, "de Noël écartées");
 }
 if (!neuf.fr && !neuf.int) { console.error("aucun classement relevé"); process.exit(1); }
 writeFileSync(SORTIE, JSON.stringify(neuf));
