@@ -19,7 +19,8 @@ const lire = async (url, type = "json", essais = 3) => {
 const texte = s => s.replace(/<[^>]+>/g, "").replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(+n)).replace(/&quot;/g, '"').replace(/&#x27;|&apos;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").trim();
 
 /* chansons de Noël : par le titre, l'album ou le genre */
-const NOEL = /christmas|x-?mas|\bno[eë]ls?\b|santa claus|santa baby|santa tell|\bsanta's\b|\bsanta\b|navidad|\bnatal\b|weihnacht|jingle|sleigh|mistletoe|rudolph|reindeer|snowman|let it snow|winter wonderland|wonderful time of the year|holly jolly|frosty|drummer boy|silent night|holy night|douce nuit|minuit chr|vive le vent|mon beau sapin|petit renne|underneath the tree|cold outside|deck the hall|auld lang|carol of the bells|fairytale of new york|stop the cavalry|boy child|mele kalikimaka|up on the house ?top|do you hear what i hear|saint nick|for the holidays|happy holiday|did you know$|wonderful dream|make gravy|クリスマス|メリクリ/i;
+const NOEL = /christmas|x-?mas|\bno[eë]ls?\b|santa claus|santa baby|santa tell|\bsanta's\b|\bsanta\b|navidad|\bnatal\b|weihnacht|jingle|sleigh|mistletoe|rudolph|reindeer|snowman|let it snow|winter wonderland|wonderful time of the year|holly jolly|frosty|drummer boy|silent night|holy night|douce nuit|minuit chr|vive le vent|mon beau sapin|petit renne|underneath the tree|cold outside|deck the hall|auld lang|carol of the bells|fairytale of new york|stop the cavalry|boy child|mele kalikimaka|up on the house ?top|do you hear what i hear|saint nick|for the holidays|happy holiday|did you know$|wonderful dream|make gravy|^one more sleep\b|^my only wish|^1 wish$|^[ée]toile des neiges|クリスマス|メリクリ/i;
+const deNoel = (t, a) => NOEL.test(t) || /^pentatonix$/i.test(a) || (/^silent$/i.test(t) && /sekai no owari/i.test(a));
 
 /* comparaison de titres et d'artistes : sans accents, sans « feat. », sans « - Remastered », sans ponctuation */
 const plat = s => String(s).normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
@@ -79,7 +80,7 @@ async function completer(liste) {
     const k = nu(x.a) + "|" + titreNu(x.t); if (vus.has(k)) continue; vus.add(k);
     let l = connu.get(cle(x));
     if (!l) {
-      if (NOEL.test(x.t)) { noel.push(ligne([x.t, x.a, x.a, [], 0, 0, 0, "", "", 0], 0, 1)); continue; }
+      if (deNoel(x.t, x.a)) { noel.push(ligne([x.t, x.a, x.a, [], 0, 0, 0, "", "", 0], 0, 1)); continue; }
       if (Date.now() - DEBUT > LIMITE) continue;
       const z = await deezer(x), i = parId.get(x.id) || await chercher(x);
       if (!i && !z) { console.log("introuvable :", x.a, "-", x.t); continue; }
@@ -87,7 +88,7 @@ async function completer(liste) {
       connu.set(cle(x), l);
     }
     if (x.id && !l[6]) l = Object.assign([...l], { 6: x.id });
-    if (l[14] || NOEL.test(l[0])) noel.push(ligne(l, 0, 1)); else out.push(ligne(l, out.length + 1, 0));
+    if (l[14] || deNoel(l[0], l[1])) noel.push(ligne(l, 0, 1)); else out.push(ligne(l, out.length + 1, 0));
   }
   return { l: out, noel };
 }
