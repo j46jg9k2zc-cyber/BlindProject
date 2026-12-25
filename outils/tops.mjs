@@ -68,9 +68,9 @@ const ouvrir = f => { try { return JSON.parse(readFileSync(f, "utf8")); } catch 
 const avant = ouvrir(SORTIE), connu = new Map();
 for (const j of [ouvrir(new URL("../tops.json", import.meta.url)), avant]) for (const k of ["fr", "int"]) for (const x of [...((j[k] && j[k].l) || []), ...((j[k] && j[k].noel) || [])]) connu.set(nu(x[2]) + "|" + nu(x[0]), x);
 
-/* les 100 premières chansons hors Noël, au format de l'appli : titre, artistes affichés, artiste, autres, année, id Deezer, id iTunes, extrait, pochette, durée, puis (vide ×3), place, 0.
+/* les 100 premières chansons hors Noël, au format de l'appli : titre, artistes affichés, artiste, autres, année, id Deezer, id iTunes, extrait, pochette, durée, puis (vide ×3), place, 0, voix.
    Les chansons de Noël sont gardées à part (« noel »), pour ne pas les rechercher chaque jour. */
-const ligne = (l, place, no) => [...l.slice(0, 10), [], [], 0, place, no ? 1 : 0];
+const ligne = (l, place, no) => [...l.slice(0, 10), [], [], 0, place, no ? 1 : 0, l[15]];
 async function completer(liste) {
   const cle = x => nu(x.a) + "|" + nu(x.t), ids = liste.filter(x => x.id && !connu.has(cle(x))).map(x => x.id), parId = new Map(), out = [], noel = [], vus = new Set();
   for (let i = 0; i < ids.length; i += 50) for (const y of await itunes(`https://itunes.apple.com/lookup?id=${ids.slice(i, i + 50).join(",")}&entity=song&country=fr`)) parId.set(y.id, y);
@@ -83,13 +83,22 @@ async function completer(liste) {
       if (Date.now() - DEBUT > LIMITE) continue;
       const z = await deezer(x), i = parId.get(x.id) || await chercher(x);
       if (!i && !z) { console.log("introuvable :", x.a, "-", x.t); continue; }
-      l = ligne([x.t, x.a, x.a, [], (i && i.an) || 0, (z && z.dz) || 0, (i && i.id) || 0, (i && i.ex) || "", (i && i.im) || (z && z.im) || "", (i && i.d) || (z && z.d) || 0], 0, (i && i.no) || (z && z.no));
+      l = ligne([x.t, x.a, x.a, [], (i && i.an) || 0, (z && z.dz) || 0, (i && i.id) || x.id || 0, (i && i.ex) || "", (i && i.im) || (z && z.im) || "", (i && i.d) || (z && z.d) || 0], 0, (i && i.no) || (z && z.no));
       connu.set(cle(x), l);
     }
+    if (x.id && !l[6]) l = Object.assign([...l], { 6: x.id });
     if (l[14] || NOEL.test(l[0])) noel.push(ligne(l, 0, 1)); else out.push(ligne(l, out.length + 1, 0));
   }
   return { l: out, noel };
 }
+
+/* voix de chaque chanson (f femme, h homme, gx groupe), lue sur Wikidata par l'identifiant Deezer de l'artiste : l'appli propose des artistes du même type */
+async function voix(listes) {
+  const a = new Map(); for (const x of listes.flat()) if (x[15] === undefined && x[5]) { const t = await lire("https://api.deezer.com/track/" + x[5], "json", 2); await pause(150); if (t && t.artist) a.set(x, String(t.artist.id)); }
+  const ids = [...new Set(a.values())].filter(i => /^\d+$/.test(i)), v = new Map(); if (!ids.length) return;
+  const q = `SELECT ?d ?g ?i WHERE { VALUES ?d { ${ids.map(i => `"${i}"`).join(" ")} } ?a wdt:P2722 ?d. OPTIONAL { ?a wdt:P21 ?g } OPTIONAL { ?a wdt:P31 ?i } }`, r = await lire("https://query.wikidata.org/sparql?format=json&query=" + encodeURIComponent(q));
+  if (!r || !r.results) return; for (const b of r.results.bindings) { const g = b.g ? b.g.value.split("/").pop() : "", i = b.i ? b.i.value.split("/").pop() : ""; v.set(b.d.value, { Q6581072: "f", Q6581097: "h", Q1052281: "f", Q2449503: "h" }[g] || { Q641066: "gf", Q216337: "gh" }[i] || (i && i !== "Q5" && !v.get(b.d.value) ? "gx" : v.get(b.d.value) || "")); }
+  for (const [x, i] of a) x[15] = v.get(i) || ""; }
 
 const neuf = { v: 1 };
 for (const [k, page, pays] of [["fr", "charts/apple_s/fr.html", "fr"], ["int", "apple_songs/", ""]]) {
@@ -102,4 +111,5 @@ for (const [k, page, pays] of [["fr", "charts/apple_s/fr.html", "fr"], ["int", "
   console.log(k, via, c.l.length, "chansons,", c.noel.length, "de Noël écartées");
 }
 if (!neuf.fr && !neuf.int) { console.error("aucun classement relevé"); process.exit(1); }
+await voix([neuf.fr, neuf.int].filter(Boolean).map(j => j.l));
 writeFileSync(SORTIE, JSON.stringify(neuf));
