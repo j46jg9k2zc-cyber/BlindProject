@@ -89,6 +89,7 @@ async function completer(liste) {
   for (let i = 0; i < ids.length; i += 50) for (const y of await itunes(`https://itunes.apple.com/lookup?id=${ids.slice(i, i + 50).join(",")}&entity=song&country=fr`)) parId.set(y.id, y);
   for (const x of liste) {
     if (out.length >= TOP) break;
+    if (!/[a-z0-9]/.test(plat(x.t))) continue; /* titre sans aucune lettre latine : impossible à taper, l'appli l'écarte */
     const k = noms(x.a).map(n => n + "|" + titreNu(x.t)); if (k.some(y => vus.has(y))) continue; k.forEach(y => vus.add(y));
     let l = connu.get(cle(x));
     if (!l) {
